@@ -11,7 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "execution/executors/seq_scan_executor.h"
-#include "common/macros.h"
+#include <utility>
 
 namespace bustub {
 
@@ -20,12 +20,14 @@ namespace bustub {
  * @param exec_ctx The executor context
  * @param plan The sequential scan plan to be executed
  */
-SeqScanExecutor::SeqScanExecutor(ExecutorContext *exec_ctx, const SeqScanPlanNode *plan) : AbstractExecutor(exec_ctx) {
-  UNIMPLEMENTED("TODO(P3): Add implementation.");
-}
+SeqScanExecutor::SeqScanExecutor(ExecutorContext *exec_ctx, const SeqScanPlanNode *plan)
+    : AbstractExecutor(exec_ctx), plan_(plan) {}
 
 /** Initialize the sequential scan */
-void SeqScanExecutor::Init() { UNIMPLEMENTED("TODO(P3): Add implementation."); }
+void SeqScanExecutor::Init() {
+  table_info_ = exec_ctx_->GetCatalog()->GetTable(plan_->GetTableOid());
+  iterator_.emplace(table_info_->table_->MakeIterator());
+}
 
 /**
  * Yield the next tuple batch from the seq scan.
@@ -36,7 +38,25 @@ void SeqScanExecutor::Init() { UNIMPLEMENTED("TODO(P3): Add implementation."); }
  */
 auto SeqScanExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<bustub::RID> *rid_batch,
                            size_t batch_size) -> bool {
-  UNIMPLEMENTED("TODO(P3): Add implementation.");
+  tuple_batch->clear();
+  rid_batch->clear();
+  while (tuple_batch->size() < batch_size && !iterator_->IsEnd()) {
+    auto rid = iterator_->GetRID();
+    auto [meta, tuple] = iterator_->GetTuple();
+    ++(*iterator_);
+    if (meta.is_deleted_) {
+      continue;
+    }
+    if (plan_->filter_predicate_ != nullptr) {
+      auto result = plan_->filter_predicate_->Evaluate(&tuple, table_info_->schema_);
+      if (result.IsNull() || !result.GetAs<bool>()) {
+        continue;
+      }
+    }
+    tuple_batch->push_back(std::move(tuple));
+    rid_batch->push_back(rid);
+  }
+  return !tuple_batch->empty();
 }
 
 }  // namespace bustub

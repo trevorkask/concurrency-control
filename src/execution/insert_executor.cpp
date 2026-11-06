@@ -11,7 +11,10 @@
 //===----------------------------------------------------------------------===//
 
 #include <memory>
-#include "common/macros.h"
+#include <utility>
+
+#include "common/exception.h"
+#include "type/value_factory.h"
 
 #include "execution/executors/insert_executor.h"
 
@@ -25,12 +28,15 @@ namespace bustub {
  */
 InsertExecutor::InsertExecutor(ExecutorContext *exec_ctx, const InsertPlanNode *plan,
                                std::unique_ptr<AbstractExecutor> &&child_executor)
-    : AbstractExecutor(exec_ctx) {
-  UNIMPLEMENTED("TODO(P3): Add implementation.");
-}
+    : AbstractExecutor(exec_ctx), plan_(plan), child_executor_(std::move(child_executor)) {}
 
 /** Initialize the insert */
-void InsertExecutor::Init() { UNIMPLEMENTED("TODO(P3): Add implementation."); }
+void InsertExecutor::Init() {
+  table_info_ = exec_ctx_->GetCatalog()->GetTable(plan_->GetTableOid());
+  indexes_ = exec_ctx_->GetCatalog()->GetTableIndexes(table_info_->name_);
+  finished_ = false;
+  child_executor_->Init();
+}
 
 /**
  * Yield the number of rows inserted into the table.
@@ -44,7 +50,31 @@ void InsertExecutor::Init() { UNIMPLEMENTED("TODO(P3): Add implementation."); }
  */
 auto InsertExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<bustub::RID> *rid_batch,
                           size_t batch_size) -> bool {
-  UNIMPLEMENTED("TODO(P3): Add implementation.");
+  tuple_batch->clear();
+  rid_batch->clear();
+  if (finished_ || batch_size == 0) {
+    return false;
+  }
+  int32_t count = 0;
+  std::vector<Tuple> tuples;
+  std::vector<RID> rids;
+  while (child_executor_->Next(&tuples, &rids, BUSTUB_BATCH_SIZE)) {
+    for (const auto &tuple : tuples) {
+      auto rid = table_info_->table_->InsertTuple(TupleMeta{0, false}, tuple);
+      if (!rid.has_value()) {
+        throw ExecutionException("Could not insert tuple");
+      }
+      for (const auto &index : indexes_) {
+        auto key = tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+        index->index_->InsertEntry(key, *rid, exec_ctx_->GetTransaction());
+      }
+      ++count;
+    }
+  }
+  tuple_batch->emplace_back(std::vector<Value>{ValueFactory::GetIntegerValue(count)}, &GetOutputSchema());
+  rid_batch->emplace_back();
+  finished_ = true;
+  return true;
 }
 
 }  // namespace bustub

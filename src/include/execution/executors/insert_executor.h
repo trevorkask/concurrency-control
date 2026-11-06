@@ -42,6 +42,10 @@ class InsertExecutor : public AbstractExecutor {
  private:
   /** The insert plan node to be executed*/
   const InsertPlanNode *plan_;
+  std::vector<std::shared_ptr<IndexInfo>> indexes_;
+  bool finished_{false};
+  std::shared_ptr<TableInfo> table_info_;
+  std::unique_ptr<AbstractExecutor> child_executor_;
 };
 
 }  // namespace bustub
