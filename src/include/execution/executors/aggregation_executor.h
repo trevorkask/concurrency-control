@@ -69,17 +69,37 @@ class SimpleAggregationHashTable {
    */
   void CombineAggregateValues(AggregateValue *result, const AggregateValue &input) {
     for (uint32_t i = 0; i < agg_exprs_.size(); i++) {
+      auto &value = result->aggregates_[i];
+      const auto &incoming = input.aggregates_[i];
       switch (agg_types_[i]) {
         case AggregationType::CountStarAggregate:
+          value = value.Add(ValueFactory::GetIntegerValue(1));
+          break;
         case AggregationType::CountAggregate:
+          if (value.IsNull()) {
+            value = ValueFactory::GetIntegerValue(0);
+          }
+          if (!incoming.IsNull()) {
+            value = value.Add(ValueFactory::GetIntegerValue(1));
+          }
+          break;
         case AggregationType::SumAggregate:
+          if (!incoming.IsNull()) {
+            value = value.IsNull() ? incoming : value.Add(incoming);
+          }
+          break;
         case AggregationType::MinAggregate:
+          if (!incoming.IsNull() && (value.IsNull() || incoming.CompareLessThan(value) == CmpBool::CmpTrue)) {
+            value = incoming;
+          }
+          break;
         case AggregationType::MaxAggregate:
+          if (!incoming.IsNull() && (value.IsNull() || incoming.CompareGreaterThan(value) == CmpBool::CmpTrue)) {
+            value = incoming;
+          }
           break;
       }
     }
-
-    UNIMPLEMENTED("TODO(P3): Add implementation.");
   }
 
   /**
@@ -189,9 +209,10 @@ class AggregationExecutor : public AbstractExecutor {
   std::unique_ptr<AbstractExecutor> child_executor_;
 
   /** Simple aggregation hash table */
-  // TODO(Student): Uncomment SimpleAggregationHashTable aht_;
+  SimpleAggregationHashTable aht_;
 
   /** Simple aggregation hash table iterator */
-  // TODO(Student): Uncomment SimpleAggregationHashTable::Iterator aht_iterator_;
+  SimpleAggregationHashTable::Iterator aht_iterator_;
+  bool empty_result_{false};
 };
 }  // namespace bustub

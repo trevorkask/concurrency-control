@@ -41,5 +41,18 @@ class NestedIndexJoinExecutor : public AbstractExecutor {
  private:
   /** The nested index join plan node. */
   const NestedIndexJoinPlanNode *plan_;
+  std::unique_ptr<AbstractExecutor> left_executor_;
+  std::vector<Tuple> left_tuples_;
+  std::vector<RID> left_rids_;
+  size_t left_offset_{0};
+  size_t right_offset_{0};
+  bool right_ready_{false};
+  bool matched_{false};
+  bool finished_{false};
+
+  auto MakeJoinedTuple(const Tuple *right) const -> Tuple;
+  std::shared_ptr<TableInfo> table_info_;
+  std::shared_ptr<IndexInfo> index_info_;
+  std::vector<RID> matches_;
 };
 }  // namespace bustub
