@@ -66,6 +66,7 @@ class IndexScanPlanNode : public AbstractPlanNode {
    * For example when dealing "WHERE v = 1" we could store the constant value 1 here
    */
   std::vector<AbstractExpressionRef> pred_keys_;
+  std::vector<std::vector<AbstractExpressionRef>> lookup_keys_;
 
   // Add anything you want here for index lookup
 

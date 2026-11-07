@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "common/rid.h"
@@ -40,5 +41,12 @@ class IndexScanExecutor : public AbstractExecutor {
  private:
   /** The index scan plan node to be executed. */
   const IndexScanPlanNode *plan_;
+  std::shared_ptr<TableInfo> table_info_;
+  std::shared_ptr<IndexInfo> index_info_;
+  std::vector<RID> rids_;
+  size_t cursor_{0};
+
+  template <size_t KeySize>
+  void CollectRids();
 };
 }  // namespace bustub
