@@ -11,7 +11,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "execution/executors/limit_executor.h"
-#include "common/macros.h"
+#include <algorithm>
+#include <utility>
 
 namespace bustub {
 
@@ -23,12 +24,14 @@ namespace bustub {
  */
 LimitExecutor::LimitExecutor(ExecutorContext *exec_ctx, const LimitPlanNode *plan,
                              std::unique_ptr<AbstractExecutor> &&child_executor)
-    : AbstractExecutor(exec_ctx) {
-  UNIMPLEMENTED("TODO(P3): Add implementation.");
-}
+    : AbstractExecutor(exec_ctx), plan_(plan), child_executor_(std::move(child_executor)) {}
 
 /** Initialize the limit */
-void LimitExecutor::Init() { UNIMPLEMENTED("TODO(P3): Add implementation."); }
+void LimitExecutor::Init() {
+  produced_ = 0;
+  finished_ = plan_->GetLimit() == 0;
+  child_executor_->Init();
+}
 
 /**
  * Yield the next tuple batch from the limit.
@@ -39,7 +42,19 @@ void LimitExecutor::Init() { UNIMPLEMENTED("TODO(P3): Add implementation."); }
  */
 auto LimitExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<bustub::RID> *rid_batch,
                          size_t batch_size) -> bool {
-  UNIMPLEMENTED("TODO(P3): Add implementation.");
+  tuple_batch->clear();
+  rid_batch->clear();
+  if (finished_ || batch_size == 0) {
+    return false;
+  }
+  auto count = std::min(batch_size, plan_->GetLimit() - produced_);
+  if (!child_executor_->Next(tuple_batch, rid_batch, count)) {
+    finished_ = true;
+    return false;
+  }
+  produced_ += tuple_batch->size();
+  finished_ = produced_ == plan_->GetLimit();
+  return !tuple_batch->empty();
 }
 
 }  // namespace bustub
