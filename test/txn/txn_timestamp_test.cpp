@@ -28,6 +28,30 @@
 
 namespace bustub {
 
+TEST(TxnTsTest, TimestampAllocation) {
+  TransactionManager manager;
+  auto first = manager.Begin();
+  auto second = manager.Begin();
+  EXPECT_EQ(first->GetReadTs(), 0);
+  EXPECT_EQ(second->GetReadTs(), 0);
+  ASSERT_TRUE(manager.Commit(second));
+  EXPECT_EQ(second->GetCommitTs(), 1);
+  EXPECT_EQ(second->GetTransactionState(), TransactionState::COMMITTED);
+  auto third = manager.Begin();
+  EXPECT_EQ(third->GetReadTs(), 1);
+  ASSERT_TRUE(manager.Commit(first));
+  EXPECT_EQ(first->GetCommitTs(), 2);
+  EXPECT_EQ(third->GetReadTs(), 1);
+  manager.Abort(third);
+  EXPECT_EQ(third->GetTransactionState(), TransactionState::ABORTED);
+  EXPECT_THROW(manager.Commit(third), Exception);
+  EXPECT_THROW(manager.Commit(second), Exception);
+  auto fourth = manager.Begin(IsolationLevel::SERIALIZABLE);
+  EXPECT_EQ(fourth->GetReadTs(), 2);
+  ASSERT_TRUE(manager.Commit(fourth));
+  EXPECT_EQ(fourth->GetCommitTs(), 3);
+}
+
 TEST(TxnTsTest, DISABLED_WatermarkPerformance) {  // NOLINT
   const int txn_n = 1000000;
   {
