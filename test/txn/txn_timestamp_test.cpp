@@ -52,6 +52,27 @@ TEST(TxnTsTest, TimestampAllocation) {
   EXPECT_EQ(fourth->GetCommitTs(), 3);
 }
 
+TEST(TxnTsTest, WatermarkSharedReadsAndGaps) {
+  Watermark watermark(5);
+  EXPECT_EQ(watermark.GetWatermark(), 5);
+  EXPECT_THROW(watermark.AddTxn(4), Exception);
+  watermark.AddTxn(5);
+  watermark.AddTxn(5);
+  watermark.AddTxn(1000000000);
+  watermark.UpdateCommitTs(1000000000);
+  watermark.RemoveTxn(5);
+  EXPECT_EQ(watermark.GetWatermark(), 5);
+  watermark.RemoveTxn(5);
+  EXPECT_EQ(watermark.GetWatermark(), 1000000000);
+  watermark.UpdateCommitTs(1000000001);
+  watermark.RemoveTxn(1000000000);
+  EXPECT_EQ(watermark.GetWatermark(), 1000000001);
+  watermark.AddTxn(1000000001);
+  EXPECT_EQ(watermark.GetWatermark(), 1000000001);
+  watermark.RemoveTxn(1000000001);
+  EXPECT_THROW(watermark.RemoveTxn(5), Exception);
+}
+
 TEST(TxnTsTest, DISABLED_WatermarkPerformance) {  // NOLINT
   const int txn_n = 1000000;
   {
