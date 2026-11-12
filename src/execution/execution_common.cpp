@@ -77,7 +77,34 @@ auto GenerateSortKey(const Tuple &tuple, const std::vector<OrderBy> &order_bys, 
  */
 auto ReconstructTuple(const Schema *schema, const Tuple &base_tuple, const TupleMeta &base_meta,
                       const std::vector<UndoLog> &undo_logs) -> std::optional<Tuple> {
-  UNIMPLEMENTED("not implemented");
+  std::vector<Value> values;
+  values.reserve(schema->GetColumnCount());
+  for (uint32_t i = 0; i < schema->GetColumnCount(); i++) {
+    values.push_back(base_tuple.GetValue(schema, i));
+  }
+
+  bool is_deleted = base_meta.is_deleted_;
+  for (const auto &log : undo_logs) {
+    is_deleted = log.is_deleted_;
+    if (is_deleted) {
+      continue;
+    }
+    std::vector<uint32_t> modified_columns;
+    for (uint32_t i = 0; i < schema->GetColumnCount(); i++) {
+      if (log.modified_fields_[i]) {
+        modified_columns.push_back(i);
+      }
+    }
+    auto undo_schema = Schema::CopySchema(schema, modified_columns);
+    for (uint32_t i = 0; i < modified_columns.size(); i++) {
+      values[modified_columns[i]] = log.tuple_.GetValue(&undo_schema, i);
+    }
+  }
+
+  if (is_deleted) {
+    return std::nullopt;
+  }
+  return Tuple(values, schema);
 }
 
 /**
