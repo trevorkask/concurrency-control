@@ -121,7 +121,19 @@ auto ReconstructTuple(const Schema *schema, const Tuple &base_tuple, const Tuple
  */
 auto CollectUndoLogs(RID rid, const TupleMeta &base_meta, const Tuple &base_tuple, std::optional<UndoLink> undo_link,
                      Transaction *txn, TransactionManager *txn_mgr) -> std::optional<std::vector<UndoLog>> {
-  UNIMPLEMENTED("not implemented");
+  std::vector<UndoLog> logs;
+  if (base_meta.ts_ <= txn->GetReadTs() || base_meta.ts_ == txn->GetTransactionTempTs()) {
+    return logs;
+  }
+  while (undo_link.has_value() && undo_link->IsValid()) {
+    auto log = txn_mgr->GetUndoLog(*undo_link);
+    logs.push_back(log);
+    if (log.ts_ <= txn->GetReadTs()) {
+      return logs;
+    }
+    undo_link = log.prev_version_;
+  }
+  return std::nullopt;
 }
 
 /**

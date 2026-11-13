@@ -13,6 +13,9 @@
 #include "execution/executors/seq_scan_executor.h"
 #include <utility>
 
+#include "concurrency/transaction_manager.h"
+#include "execution/execution_common.h"
+
 namespace bustub {
 
 /**
@@ -42,18 +45,25 @@ auto SeqScanExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<
   rid_batch->clear();
   while (tuple_batch->size() < batch_size && !iterator_->IsEnd()) {
     auto rid = iterator_->GetRID();
-    auto [meta, tuple] = iterator_->GetTuple();
+    auto *txn_mgr = exec_ctx_->GetTransactionManager();
+    auto [meta, base_tuple, undo_link] = GetTupleAndUndoLink(txn_mgr, table_info_->table_.get(), rid);
     ++(*iterator_);
-    if (meta.is_deleted_) {
+    auto undo_logs = CollectUndoLogs(rid, meta, base_tuple, undo_link, exec_ctx_->GetTransaction(), txn_mgr);
+    if (!undo_logs.has_value()) {
+      continue;
+    }
+    auto tuple = ReconstructTuple(&table_info_->schema_, base_tuple, meta, *undo_logs);
+    if (!tuple.has_value()) {
       continue;
     }
     if (plan_->filter_predicate_ != nullptr) {
-      auto result = plan_->filter_predicate_->Evaluate(&tuple, table_info_->schema_);
+      auto result = plan_->filter_predicate_->Evaluate(&*tuple, table_info_->schema_);
       if (result.IsNull() || !result.GetAs<bool>()) {
         continue;
       }
     }
-    tuple_batch->push_back(std::move(tuple));
+    tuple->SetRid(rid);
+    tuple_batch->push_back(std::move(*tuple));
     rid_batch->push_back(rid);
   }
   return !tuple_batch->empty();

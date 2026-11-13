@@ -114,7 +114,7 @@ TEST(TxnScanTest, TupleReconstructTest) {  // NOLINT
   }
 }
 
-TEST(TxnScanTest, DISABLED_CollectUndoLogTest) {  // NOLINT
+TEST(TxnScanTest, CollectUndoLogTest) {  // NOLINT
   auto bustub = std::make_unique<BusTubInstance>();
   auto schema = ParseCreateStatement("a integer,b double,c boolean");
   auto modify_schema = ParseCreateStatement("a integer,b double");
@@ -314,7 +314,7 @@ TEST(TxnScanTest, DISABLED_CollectUndoLogTest) {  // NOLINT
   }
 }
 
-TEST(TxnScanTest, DISABLED_ScanTest) {  // NOLINT
+TEST(TxnScanTest, ScanTest) {  // NOLINT
   auto bustub = std::make_unique<BusTubInstance>();
   auto schema = ParseCreateStatement("a integer,b double,c boolean");
   auto modify_schema = ParseCreateStatement("a integer");
@@ -422,6 +422,13 @@ TEST(TxnScanTest, DISABLED_ScanTest) {  // NOLINT
                                     {"4", "4.000000", "true"},
                                     {"7", "decimal_null", "boolean_null"},
                                 }));
+
+  WithTxn(txn2, QueryShowResult(*bustub, _var, _txn, "SELECT a FROM maintable", IntResult{{2}, {6}}));
+  WithTxn(txn3, QueryShowResult(*bustub, _var, _txn, "SELECT a FROM maintable", IntResult{{2}, {3}, {5}}));
+  WithTxn(txn4, QueryShowResult(*bustub, _var, _txn, "SELECT a FROM maintable", IntResult{{1}, {3}, {6}}));
+  WithTxn(txn5, QueryShowResult(*bustub, _var, _txn, "SELECT a FROM maintable", IntResult{{2}, {3}, {6}}));
+  WithTxn(txn1, QueryShowResult(*bustub, _var, _txn, "SELECT a FROM maintable WHERE a > 3", IntResult{{4}, {7}}));
+  WithTxn(txn1, QueryShowResult(*bustub, _var, _txn, "SELECT a FROM maintable WHERE b > 0", IntResult{{4}}));
 
   // hidden tests... this is the only hidden test case among task 1, 2, 3. We recommend you to implement `TxnMgrDbg`
   // function, draw the version chain out, and think of what should be read by each txn.
