@@ -79,7 +79,14 @@ auto TransactionManager::Commit(Transaction *txn) -> bool {
     }
   }
 
-  // TODO(P4): Implement the commit logic!
+  for (const auto &[table_oid, rids] : txn->GetWriteSets()) {
+    auto table_info = catalog_->GetTable(table_oid);
+    for (const auto &rid : rids) {
+      auto meta = table_info->table_->GetTupleMeta(rid);
+      meta.ts_ = commit_ts;
+      table_info->table_->UpdateTupleMeta(meta, rid);
+    }
+  }
 
   std::unique_lock<std::shared_mutex> lck(txn_map_mutex_);
 

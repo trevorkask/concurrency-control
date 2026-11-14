@@ -55,15 +55,17 @@ auto InsertExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<b
   if (finished_ || batch_size == 0) {
     return false;
   }
+  auto *txn = exec_ctx_->GetTransaction();
   int32_t count = 0;
   std::vector<Tuple> tuples;
   std::vector<RID> rids;
   while (child_executor_->Next(&tuples, &rids, BUSTUB_BATCH_SIZE)) {
     for (const auto &tuple : tuples) {
-      auto rid = table_info_->table_->InsertTuple(TupleMeta{0, false}, tuple);
+      auto rid = table_info_->table_->InsertTuple(TupleMeta{txn->GetTransactionTempTs(), false}, tuple);
       if (!rid.has_value()) {
         throw ExecutionException("Could not insert tuple");
       }
+      txn->AppendWriteSet(table_info_->oid_, *rid);
       for (const auto &index : indexes_) {
         auto key = tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
         index->index_->InsertEntry(key, *rid, exec_ctx_->GetTransaction());

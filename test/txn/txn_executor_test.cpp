@@ -17,7 +17,7 @@ namespace bustub {
 
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
-TEST(TxnExecutorTest, DISABLED_InsertTest) {  // NOLINT
+TEST(TxnExecutorTest, InsertTest) {  // NOLINT
   auto bustub = std::make_unique<BusTubInstance>();
   auto empty_table = IntResult{};
   Execute(*bustub, "CREATE TABLE maintable(a int)");
@@ -43,7 +43,7 @@ TEST(TxnExecutorTest, DISABLED_InsertTest) {  // NOLINT
   WithTxn(txn_ref, QueryShowResult(*bustub, _var, _txn, query, empty_table));
 }
 
-TEST(TxnExecutorTest, DISABLED_InsertCommitTest) {  // NOLINT
+TEST(TxnExecutorTest, InsertCommitTest) {  // NOLINT
   auto bustub = std::make_unique<BusTubInstance>();
   Execute(*bustub, "CREATE TABLE maintable(a int)");
   auto table_info = bustub->catalog_->GetTable("maintable");
@@ -83,6 +83,38 @@ TEST(TxnExecutorTest, DISABLED_InsertCommitTest) {  // NOLINT
   WithTxn(txn4, QueryShowResult(*bustub, _var, _txn, query, IntResult{{1}, {2}, {3}}));
   WithTxn(txn4, CommitTxn(*bustub, _var, _txn));
   WithTxn(txn_ref, QueryShowResult(*bustub, _var, _txn, query, IntResult{{1}}));
+}
+
+TEST(TxnExecutorTest, InsertCommitMultipleTables) {
+  auto bustub = std::make_unique<BusTubInstance>();
+  Execute(*bustub, "CREATE TABLE first_table(a int)");
+  Execute(*bustub, "CREATE TABLE second_table(a int)");
+  auto reader = BeginTxn(*bustub, "reader");
+  auto writer = BeginTxn(*bustub, "writer");
+  WithTxn(writer, ExecuteTxn(*bustub, _var, _txn, "INSERT INTO first_table VALUES (1), (2), (3)"));
+  WithTxn(writer, ExecuteTxn(*bustub, _var, _txn, "INSERT INTO second_table VALUES (4), (5)"));
+  ASSERT_EQ(writer->GetWriteSets().size(), 2);
+  for (const auto &[table_oid, rids] : writer->GetWriteSets()) {
+    auto table = bustub->catalog_->GetTable(table_oid);
+    for (auto rid : rids) {
+      EXPECT_EQ(table->table_->GetTupleMeta(rid).ts_, writer->GetTransactionTempTs());
+    }
+  }
+  WithTxn(reader, QueryShowResult(*bustub, _var, _txn, "SELECT * FROM first_table", IntResult{}));
+  WithTxn(writer, CommitTxn(*bustub, _var, _txn));
+  for (const auto &[table_oid, rids] : writer->GetWriteSets()) {
+    auto table = bustub->catalog_->GetTable(table_oid);
+    for (auto rid : rids) {
+      auto meta = table->table_->GetTupleMeta(rid);
+      EXPECT_EQ(meta.ts_, writer->GetCommitTs());
+      EXPECT_FALSE(meta.is_deleted_);
+    }
+  }
+  WithTxn(reader, QueryShowResult(*bustub, _var, _txn, "SELECT * FROM first_table", IntResult{}));
+  WithTxn(reader, QueryShowResult(*bustub, _var, _txn, "SELECT * FROM second_table", IntResult{}));
+  auto latest = BeginTxn(*bustub, "latest");
+  WithTxn(latest, QueryShowResult(*bustub, _var, _txn, "SELECT * FROM first_table", IntResult{{1}, {2}, {3}}));
+  WithTxn(latest, QueryShowResult(*bustub, _var, _txn, "SELECT * FROM second_table", IntResult{{4}, {5}}));
 }
 
 TEST(TxnExecutorTest, DISABLED_InsertDeleteTest) {  // NOLINT
