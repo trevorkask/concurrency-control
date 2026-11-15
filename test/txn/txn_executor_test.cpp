@@ -230,7 +230,7 @@ TEST(TxnExecutorTest, DISABLED_InsertDeleteConflictTest) {  // NOLINT
   WithTxn(txn7, CommitTxn(*bustub, _var, _txn));
 }
 
-TEST(TxnExecutorTest, DISABLED_GenerateUndoLogTest) {
+TEST(TxnExecutorTest, GenerateUndoLogTest) {
   {
     fmt::println(stderr, "--- GenerateUndoLogTest: Simple update ---");
     auto schema = ParseCreateStatement("a integer,b double,c boolean");
@@ -334,6 +334,32 @@ TEST(TxnExecutorTest, DISABLED_GenerateUndoLogTest) {
     ASSERT_TRUE(tuple.has_value());
     ASSERT_TRUE(IsTupleContentEqual(*tuple, base_tuple));
   }
+}
+
+TEST(TxnExecutorTest, UndoLogPreservesOriginalValues) {
+  auto schema = ParseCreateStatement("a integer,b integer,c integer");
+  auto original = Tuple{{IntNull(), Int(2), Int(3)}, schema.get()};
+  auto changed = Tuple{{Int(1), Int(2), Int(3)}, schema.get()};
+  auto final_tuple = Tuple{{IntNull(), Int(4), Int(3)}, schema.get()};
+  auto link = UndoLink{TXN_START_ID + 7, 2};
+  auto unchanged = GenerateNewUndoLog(schema.get(), &original, &original, 9, link);
+  EXPECT_EQ(unchanged.modified_fields_, (std::vector<bool>{false, false, false}));
+  auto log = GenerateNewUndoLog(schema.get(), &original, &changed, 9, link);
+  EXPECT_EQ(log.modified_fields_, (std::vector<bool>{true, false, false}));
+  auto updated = GenerateUpdatedUndoLog(schema.get(), &changed, &final_tuple, log);
+  EXPECT_EQ(updated.modified_fields_, (std::vector<bool>{true, true, false}));
+  EXPECT_EQ(updated.ts_, 9);
+  EXPECT_EQ(updated.prev_version_.prev_txn_, link.prev_txn_);
+  EXPECT_EQ(updated.prev_version_.prev_log_idx_, link.prev_log_idx_);
+  auto restored = ReconstructTuple(schema.get(), final_tuple, {10, false}, {updated});
+  ASSERT_TRUE(restored.has_value());
+  VerifyTuple(schema.get(), *restored, {IntNull(), Int(2), Int(3)});
+  auto deleted = GenerateUpdatedUndoLog(schema.get(), &final_tuple, nullptr, updated);
+  EXPECT_EQ(deleted.modified_fields_, (std::vector<bool>{true, true, true}));
+  auto reinserted = GenerateUpdatedUndoLog(schema.get(), nullptr, &changed, deleted);
+  auto restored_again = ReconstructTuple(schema.get(), changed, {10, false}, {reinserted});
+  ASSERT_TRUE(restored_again.has_value());
+  VerifyTuple(schema.get(), *restored_again, {IntNull(), Int(2), Int(3)});
 }
 
 TEST(TxnExecutorTest, DISABLED_UpdateTest1) {  // NOLINT

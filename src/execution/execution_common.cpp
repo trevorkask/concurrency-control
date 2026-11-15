@@ -149,7 +149,24 @@ auto CollectUndoLogs(RID rid, const TupleMeta &base_meta, const Tuple &base_tupl
  */
 auto GenerateNewUndoLog(const Schema *schema, const Tuple *base_tuple, const Tuple *target_tuple, timestamp_t ts,
                         UndoLink prev_version) -> UndoLog {
-  UNIMPLEMENTED("not implemented");
+  UndoLog log{base_tuple == nullptr, std::vector<bool>(schema->GetColumnCount(), false), Tuple::Empty(), ts,
+              prev_version};
+  if (base_tuple == nullptr) {
+    return log;
+  }
+  std::vector<uint32_t> columns;
+  std::vector<Value> values;
+  for (uint32_t i = 0; i < schema->GetColumnCount(); i++) {
+    auto value = base_tuple->GetValue(schema, i);
+    if (target_tuple == nullptr || !value.CompareExactlyEquals(target_tuple->GetValue(schema, i))) {
+      log.modified_fields_[i] = true;
+      columns.push_back(i);
+      values.push_back(value);
+    }
+  }
+  auto undo_schema = Schema::CopySchema(schema, columns);
+  log.tuple_ = Tuple(values, &undo_schema);
+  return log;
 }
 
 /**
@@ -164,7 +181,36 @@ auto GenerateNewUndoLog(const Schema *schema, const Tuple *base_tuple, const Tup
  */
 auto GenerateUpdatedUndoLog(const Schema *schema, const Tuple *base_tuple, const Tuple *target_tuple,
                             const UndoLog &log) -> UndoLog {
-  UNIMPLEMENTED("not implemented");
+  if (log.is_deleted_ || base_tuple == nullptr) {
+    return log;
+  }
+  std::vector<uint32_t> old_columns;
+  for (uint32_t i = 0; i < schema->GetColumnCount(); i++) {
+    if (log.modified_fields_[i]) {
+      old_columns.push_back(i);
+    }
+  }
+  auto old_schema = Schema::CopySchema(schema, old_columns);
+  auto updated = log;
+  std::vector<uint32_t> columns;
+  std::vector<Value> values;
+  uint32_t old_index = 0;
+  for (uint32_t i = 0; i < schema->GetColumnCount(); i++) {
+    if (log.modified_fields_[i]) {
+      columns.push_back(i);
+      values.push_back(log.tuple_.GetValue(&old_schema, old_index++));
+    } else {
+      auto value = base_tuple->GetValue(schema, i);
+      if (target_tuple == nullptr || !value.CompareExactlyEquals(target_tuple->GetValue(schema, i))) {
+        updated.modified_fields_[i] = true;
+        columns.push_back(i);
+        values.push_back(value);
+      }
+    }
+  }
+  auto undo_schema = Schema::CopySchema(schema, columns);
+  updated.tuple_ = Tuple(values, &undo_schema);
+  return updated;
 }
 
 void TxnMgrDbg(const std::string &info, TransactionManager *txn_mgr, const TableInfo *table_info,
