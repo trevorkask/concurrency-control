@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "common/exception.h"
+#include "execution/execution_common.h"
 #include "type/value_factory.h"
 
 #include "execution/executors/update_executor.h"
@@ -58,33 +59,22 @@ auto UpdateExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<b
   int32_t count = 0;
   std::vector<Tuple> tuples;
   std::vector<RID> rids;
+  std::vector<std::pair<Tuple, RID>> pending;
   while (child_executor_->Next(&tuples, &rids, BUSTUB_BATCH_SIZE)) {
     for (size_t i = 0; i < tuples.size(); ++i) {
-      auto meta = table_info_->table_->GetTupleMeta(rids[i]);
-      if (meta.is_deleted_) {
-        continue;
-      }
-      std::vector<Value> values;
-      values.reserve(plan_->target_expressions_.size());
-      for (const auto &expression : plan_->target_expressions_) {
-        values.push_back(expression->Evaluate(&tuples[i], child_executor_->GetOutputSchema()));
-      }
-      Tuple updated_tuple(values, &table_info_->schema_);
-      meta.is_deleted_ = true;
-      table_info_->table_->UpdateTupleMeta(meta, rids[i]);
-      auto new_rid = table_info_->table_->InsertTuple(TupleMeta{0, false}, updated_tuple);
-      if (!new_rid.has_value()) {
-        throw ExecutionException("Could not insert updated tuple");
-      }
-      for (const auto &index : indexes_) {
-        auto old_key = tuples[i].KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
-        auto new_key =
-            updated_tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
-        index->index_->DeleteEntry(old_key, rids[i], exec_ctx_->GetTransaction());
-        index->index_->InsertEntry(new_key, *new_rid, exec_ctx_->GetTransaction());
-      }
-      ++count;
+      pending.emplace_back(std::move(tuples[i]), rids[i]);
     }
+  }
+  for (const auto &[tuple, rid] : pending) {
+    std::vector<Value> values;
+    values.reserve(plan_->target_expressions_.size());
+    for (const auto &expression : plan_->target_expressions_) {
+      values.push_back(expression->Evaluate(&tuple, child_executor_->GetOutputSchema()));
+    }
+    Tuple updated_tuple(values, &table_info_->schema_);
+    ModifyTuple(exec_ctx_->GetTransactionManager(), exec_ctx_->GetTransaction(), table_info_.get(), rid,
+                &updated_tuple);
+    ++count;
   }
   tuple_batch->emplace_back(std::vector<Value>{ValueFactory::GetIntegerValue(count)}, &GetOutputSchema());
   rid_batch->emplace_back();

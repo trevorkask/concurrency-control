@@ -213,6 +213,36 @@ auto GenerateUpdatedUndoLog(const Schema *schema, const Tuple *base_tuple, const
   return updated;
 }
 
+void ModifyTuple(TransactionManager *txn_mgr, Transaction *txn, TableInfo *table_info, RID rid,
+                 const Tuple *target_tuple) {
+  auto *table = table_info->table_.get();
+  auto guard = table->AcquireTablePageWriteLock(rid);
+  auto *page = guard.AsMut<TablePage>();
+  auto [meta, base_tuple] = table->GetTupleWithLockAcquired(rid, page);
+  const auto temp_ts = txn->GetTransactionTempTs();
+  if (meta.ts_ != temp_ts && meta.ts_ > txn->GetReadTs()) {
+    txn->SetTainted();
+    throw ExecutionException("Write-write conflict");
+  }
+  auto undo_link = txn_mgr->GetUndoLink(rid);
+  if (meta.ts_ == temp_ts) {
+    if (undo_link.has_value() && undo_link->IsValid() && undo_link->prev_txn_ == txn->GetTransactionId()) {
+      auto log = txn->GetUndoLog(undo_link->prev_log_idx_);
+      txn->ModifyUndoLog(undo_link->prev_log_idx_,
+                        GenerateUpdatedUndoLog(&table_info->schema_, meta.is_deleted_ ? nullptr : &base_tuple,
+                                               target_tuple, log));
+    }
+  } else {
+    auto log = GenerateNewUndoLog(&table_info->schema_, meta.is_deleted_ ? nullptr : &base_tuple, target_tuple,
+                                  meta.ts_, undo_link.value_or(UndoLink{}));
+    undo_link = txn->AppendUndoLog(log);
+  }
+  txn->AppendWriteSet(table_info->oid_, rid);
+  table->UpdateTupleInPlaceWithLockAcquired(TupleMeta{temp_ts, target_tuple == nullptr},
+                                           target_tuple == nullptr ? base_tuple : *target_tuple, rid, page);
+  txn_mgr->UpdateUndoLink(rid, undo_link);
+}
+
 void TxnMgrDbg(const std::string &info, TransactionManager *txn_mgr, const TableInfo *table_info,
                TableHeap *table_heap) {
   // always use stderr for printing logs...

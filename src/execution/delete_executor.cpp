@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "common/exception.h"
+#include "execution/execution_common.h"
 #include "type/value_factory.h"
 
 #include "execution/executors/delete_executor.h"
@@ -60,16 +61,7 @@ auto DeleteExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<b
   std::vector<RID> rids;
   while (child_executor_->Next(&tuples, &rids, BUSTUB_BATCH_SIZE)) {
     for (size_t i = 0; i < tuples.size(); ++i) {
-      auto meta = table_info_->table_->GetTupleMeta(rids[i]);
-      if (meta.is_deleted_) {
-        continue;
-      }
-      meta.is_deleted_ = true;
-      table_info_->table_->UpdateTupleMeta(meta, rids[i]);
-      for (const auto &index : indexes_) {
-        auto key = tuples[i].KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
-        index->index_->DeleteEntry(key, rids[i], exec_ctx_->GetTransaction());
-      }
+      ModifyTuple(exec_ctx_->GetTransactionManager(), exec_ctx_->GetTransaction(), table_info_.get(), rids[i], nullptr);
       ++count;
     }
   }
