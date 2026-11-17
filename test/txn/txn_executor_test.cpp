@@ -640,7 +640,34 @@ TEST(TxnExecutorTest, UpdateConflict) {  // NOLINT
   }
 }
 
-TEST(TxnExecutorTest, DISABLED_GarbageCollection) {  // NOLINT
+TEST(TxnExecutorTest, GarbageCollectionWithoutWrites) {
+  auto bustub = std::make_unique<BusTubInstance>();
+  auto *manager = bustub->txn_manager_.get();
+  auto *running = manager->Begin();
+  auto *tainted = manager->Begin();
+  auto *aborted = manager->Begin();
+  auto *committed = manager->Begin();
+  const auto running_id = running->GetTransactionId();
+  const auto tainted_id = tainted->GetTransactionId();
+  const auto aborted_id = aborted->GetTransactionId();
+  const auto committed_id = committed->GetTransactionId();
+  tainted->SetTainted();
+  manager->Abort(aborted);
+  ASSERT_TRUE(manager->Commit(committed));
+  manager->GarbageCollection();
+  EXPECT_EQ(manager->txn_map_.count(running_id), 1);
+  EXPECT_EQ(manager->txn_map_.count(tainted_id), 1);
+  EXPECT_EQ(manager->txn_map_.count(aborted_id), 0);
+  EXPECT_EQ(manager->txn_map_.count(committed_id), 0);
+  manager->Abort(running);
+  manager->Abort(tainted);
+  manager->GarbageCollection();
+  EXPECT_TRUE(manager->txn_map_.empty());
+  manager->GarbageCollection();
+  EXPECT_TRUE(manager->txn_map_.empty());
+}
+
+TEST(TxnExecutorTest, GarbageCollection) {  // NOLINT
   auto bustub = std::make_unique<BusTubInstance>();
   auto empty_table = IntResult{};
   Execute(*bustub, "CREATE TABLE table1(a int, b int, c int)");
@@ -778,7 +805,7 @@ TEST(TxnExecutorTest, DISABLED_GarbageCollection) {  // NOLINT
   WithTxn(txn3, EnsureTxnGCed(*bustub, _var, txn3_id));
 }
 
-TEST(TxnExecutorTest, DISABLED_GarbageCollectionWithTainted) {  // NOLINT
+TEST(TxnExecutorTest, GarbageCollectionWithTainted) {  // NOLINT
   auto empty_table = IntResult{};
   auto bustub = std::make_unique<BusTubInstance>();
   Execute(*bustub, "CREATE TABLE table1(a int, b int, c int)");

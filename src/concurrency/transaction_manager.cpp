@@ -118,6 +118,37 @@ void TransactionManager::Abort(Transaction *txn) {
 
 /** @brief Stop-the-world garbage collection. Will be called only when all transactions are not accessing the table
  * heap. */
-void TransactionManager::GarbageCollection() { UNIMPLEMENTED("not implemented"); }
+void TransactionManager::GarbageCollection() {
+  const auto watermark = GetWatermark();
+  std::unordered_set<txn_id_t> needed_txns;
+  for (const auto &table_name : catalog_->GetTableNames()) {
+    auto table_info = catalog_->GetTable(table_name);
+    auto *table = table_info->table_.get();
+    for (auto iter = table->MakeIterator(); !iter.IsEnd(); ++iter) {
+      auto [meta, tuple, link] = GetTupleAndUndoLink(this, table, iter.GetRID());
+      if (meta.ts_ <= watermark) {
+        continue;
+      }
+      while (link.has_value() && link->IsValid()) {
+        needed_txns.insert(link->prev_txn_);
+        auto log = GetUndoLog(*link);
+        if (log.ts_ <= watermark) {
+          break;
+        }
+        link = log.prev_version_;
+      }
+    }
+  }
+  std::unique_lock<std::shared_mutex> lock(txn_map_mutex_);
+  for (auto iter = txn_map_.begin(); iter != txn_map_.end();) {
+    auto state = iter->second->GetTransactionState();
+    if ((state == TransactionState::COMMITTED || state == TransactionState::ABORTED) &&
+        needed_txns.count(iter->first) == 0) {
+      iter = txn_map_.erase(iter);
+    } else {
+      ++iter;
+    }
+  }
+}
 
 }  // namespace bustub
