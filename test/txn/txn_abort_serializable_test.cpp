@@ -10,6 +10,8 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include <future>
+
 #include "common/bustub_instance.h"
 #include "concurrency/transaction.h"
 #include "fmt/core.h"
@@ -99,7 +101,7 @@ TEST(TxnSerializableTest, DISABLED_ConcurrentSerializableTest) {  // NOLINT
   }
 }
 
-TEST(TxnAbortTest, DISABLED_SimpleAbortTest) {  // NOLINT
+TEST(TxnAbortTest, SimpleAbortTest) {  // NOLINT
   fmt::println(stderr, "--- SimpleAbortTest: Setup without primary key ---");
   auto bustub = std::make_unique<BusTubInstance>();
   Execute(*bustub, "CREATE TABLE maintable(a int, b int)");
@@ -178,6 +180,41 @@ TEST(TxnAbortTest, DISABLED_SimpleAbortTest) {  // NOLINT
                                        IntResult{{1, 10}, {1, 999}, {1, 1000}, {2, 200}, {3, 301}}));
     WithTxn(txn_final, CommitTxn(*bustub, _var, _txn));
   }
+}
+
+TEST(TxnAbortTest, ConcurrentRollbackPreservesHistory) {
+  auto bustub = std::make_unique<BusTubInstance>();
+  Execute(*bustub, "CREATE TABLE maintable(a int, b int)");
+  Execute(*bustub, "INSERT INTO maintable VALUES (1, 10), (2, 20)");
+  auto *manager = bustub->txn_manager_.get();
+  auto reader = manager->Begin();
+  Execute(*bustub, "UPDATE maintable SET b = b + 1");
+  auto first = manager->Begin();
+  auto second = manager->Begin();
+  const auto first_id = first->GetTransactionId();
+  const auto second_id = second->GetTransactionId();
+  WithTxn(first, ExecuteTxn(*bustub, _var, _txn, "UPDATE maintable SET b = 100 WHERE a = 1"));
+  WithTxn(first, ExecuteTxn(*bustub, _var, _txn, "DELETE FROM maintable WHERE a = 1"));
+  WithTxn(first, ExecuteTxn(*bustub, _var, _txn, "INSERT INTO maintable VALUES (3, 30)"));
+  WithTxn(second, ExecuteTxn(*bustub, _var, _txn, "UPDATE maintable SET b = 200 WHERE a = 2"));
+  WithTxn(second, ExecuteTxnTainted(*bustub, _var, _txn, "UPDATE maintable SET b = 300 WHERE a = 1"));
+  auto abort_first = std::async(std::launch::async, [&] { manager->Abort(first); });
+  auto abort_second = std::async(std::launch::async, [&] { manager->Abort(second); });
+  abort_first.get();
+  abort_second.get();
+  EXPECT_EQ(first->GetTransactionState(), TransactionState::ABORTED);
+  EXPECT_EQ(second->GetTransactionState(), TransactionState::ABORTED);
+  manager->GarbageCollection();
+  EXPECT_EQ(manager->txn_map_.count(first_id), 0);
+  EXPECT_EQ(manager->txn_map_.count(second_id), 0);
+  WithTxn(reader, QueryShowResult(*bustub, _var, _txn, "SELECT * FROM maintable", IntResult{{1, 10}, {2, 20}}));
+  auto latest = manager->Begin();
+  WithTxn(latest, QueryShowResult(*bustub, _var, _txn, "SELECT * FROM maintable", IntResult{{1, 11}, {2, 21}}));
+  WithTxn(latest, ExecuteTxn(*bustub, _var, _txn, "UPDATE maintable SET b = b + 1"));
+  ASSERT_TRUE(manager->Commit(latest));
+  WithTxn(reader, QueryShowResult(*bustub, _var, _txn, "SELECT * FROM maintable", IntResult{{1, 10}, {2, 20}}));
+  manager->Abort(reader);
+  manager->GarbageCollection();
 }
 
 TEST(TxnAbortTest, DISABLED_AbortIndexTest) {  // NOLINT

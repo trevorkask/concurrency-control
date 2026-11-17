@@ -109,7 +109,26 @@ void TransactionManager::Abort(Transaction *txn) {
     throw Exception("txn not in running / tainted state");
   }
 
-  // TODO(P4): Implement the abort logic!
+  for (const auto &[table_oid, rids] : txn->GetWriteSets()) {
+    auto table_info = catalog_->GetTable(table_oid);
+    auto *table = table_info->table_.get();
+    for (const auto &rid : rids) {
+      auto guard = table->AcquireTablePageWriteLock(rid);
+      auto *page = guard.AsMut<TablePage>();
+      auto [meta, tuple] = table->GetTupleWithLockAcquired(rid, page);
+      auto link = GetUndoLink(rid);
+      if (link.has_value() && link->IsValid() && link->prev_txn_ == txn->GetTransactionId()) {
+        auto log = txn->GetUndoLog(link->prev_log_idx_);
+        auto restored = ReconstructTuple(&table_info->schema_, tuple, meta, {log});
+        table->UpdateTupleInPlaceWithLockAcquired(TupleMeta{log.ts_, log.is_deleted_},
+                                                 restored.has_value() ? *restored : tuple, rid, page);
+        UpdateUndoLink(rid, log.prev_version_);
+      } else {
+        table->UpdateTupleInPlaceWithLockAcquired(TupleMeta{0, true}, tuple, rid, page);
+        UpdateUndoLink(rid, std::nullopt);
+      }
+    }
+  }
 
   std::unique_lock<std::shared_mutex> lck(txn_map_mutex_);
   txn->state_ = TransactionState::ABORTED;
