@@ -217,7 +217,7 @@ TEST(TxnAbortTest, ConcurrentRollbackPreservesHistory) {
   manager->GarbageCollection();
 }
 
-TEST(TxnAbortTest, DISABLED_AbortIndexTest) {  // NOLINT
+TEST(TxnAbortTest, AbortIndexTest) {  // NOLINT
   fmt::println(stderr, "--- AbortIndexTest1: Simple Abort ---");
   {
     auto bustub = std::make_unique<BusTubInstance>();

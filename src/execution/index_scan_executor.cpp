@@ -16,6 +16,8 @@
 #include <utility>
 
 #include "common/exception.h"
+#include "concurrency/transaction_manager.h"
+#include "execution/execution_common.h"
 #include "storage/index/b_plus_tree_index.h"
 #include "type/type.h"
 
@@ -124,17 +126,24 @@ auto IndexScanExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vecto
   rid_batch->clear();
   while (tuple_batch->size() < batch_size && cursor_ < rids_.size()) {
     auto rid = rids_[cursor_++];
-    auto [meta, tuple] = table_info_->table_->GetTuple(rid);
-    if (meta.is_deleted_) {
+    auto *txn_mgr = exec_ctx_->GetTransactionManager();
+    auto [meta, base_tuple, undo_link] = GetTupleAndUndoLink(txn_mgr, table_info_->table_.get(), rid);
+    auto undo_logs = CollectUndoLogs(rid, meta, base_tuple, undo_link, exec_ctx_->GetTransaction(), txn_mgr);
+    if (!undo_logs.has_value()) {
+      continue;
+    }
+    auto tuple = ReconstructTuple(&table_info_->schema_, base_tuple, meta, *undo_logs);
+    if (!tuple.has_value()) {
       continue;
     }
     if (plan_->filter_predicate_ != nullptr) {
-      auto result = plan_->filter_predicate_->Evaluate(&tuple, table_info_->schema_);
+      auto result = plan_->filter_predicate_->Evaluate(&*tuple, table_info_->schema_);
       if (result.IsNull() || !result.GetAs<bool>()) {
         continue;
       }
     }
-    tuple_batch->push_back(std::move(tuple));
+    tuple->SetRid(rid);
+    tuple_batch->push_back(std::move(*tuple));
     rid_batch->push_back(rid);
   }
   return !tuple_batch->empty();

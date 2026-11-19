@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "common/exception.h"
+#include "execution/execution_common.h"
 #include "type/value_factory.h"
 
 #include "execution/executors/insert_executor.h"
@@ -61,6 +62,24 @@ auto InsertExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<b
   std::vector<RID> rids;
   while (child_executor_->Next(&tuples, &rids, BUSTUB_BATCH_SIZE)) {
     for (const auto &tuple : tuples) {
+      bool reused = false;
+      for (const auto &index : indexes_) {
+        if (!index->is_primary_key_) {
+          continue;
+        }
+        auto key = tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+        std::vector<RID> matches;
+        index->index_->ScanKey(key, &matches, txn);
+        if (!matches.empty()) {
+          ModifyTuple(exec_ctx_->GetTransactionManager(), txn, table_info_.get(), matches.front(), &tuple, true);
+          reused = true;
+          break;
+        }
+      }
+      if (reused) {
+        ++count;
+        continue;
+      }
       auto rid = table_info_->table_->InsertTuple(TupleMeta{txn->GetTransactionTempTs(), false}, tuple);
       if (!rid.has_value()) {
         throw ExecutionException("Could not insert tuple");
@@ -68,7 +87,10 @@ auto InsertExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<b
       txn->AppendWriteSet(table_info_->oid_, *rid);
       for (const auto &index : indexes_) {
         auto key = tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
-        index->index_->InsertEntry(key, *rid, exec_ctx_->GetTransaction());
+        if (!index->index_->InsertEntry(key, *rid, txn)) {
+          txn->SetTainted();
+          throw ExecutionException("Duplicate primary key");
+        }
       }
       ++count;
     }

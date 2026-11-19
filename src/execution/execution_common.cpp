@@ -214,7 +214,7 @@ auto GenerateUpdatedUndoLog(const Schema *schema, const Tuple *base_tuple, const
 }
 
 void ModifyTuple(TransactionManager *txn_mgr, Transaction *txn, TableInfo *table_info, RID rid,
-                 const Tuple *target_tuple) {
+                 const Tuple *target_tuple, bool require_deleted) {
   auto *table = table_info->table_.get();
   auto guard = table->AcquireTablePageWriteLock(rid);
   auto *page = guard.AsMut<TablePage>();
@@ -223,6 +223,10 @@ void ModifyTuple(TransactionManager *txn_mgr, Transaction *txn, TableInfo *table
   if (meta.ts_ != temp_ts && meta.ts_ > txn->GetReadTs()) {
     txn->SetTainted();
     throw ExecutionException("Write-write conflict");
+  }
+  if (require_deleted && !meta.is_deleted_) {
+    txn->SetTainted();
+    throw ExecutionException("Duplicate primary key");
   }
   auto undo_link = txn_mgr->GetUndoLink(rid);
   if (meta.ts_ == temp_ts) {
