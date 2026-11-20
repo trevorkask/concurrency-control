@@ -55,7 +55,58 @@ auto TransactionManager::Begin(IsolationLevel isolation_level) -> Transaction * 
 
 /** @brief Verify if a txn satisfies serializability. We will not test this function and you can change / remove it as
  * you want. */
-auto TransactionManager::VerifyTxn(Transaction *txn) -> bool { return true; }
+auto TransactionManager::VerifyTxn(Transaction *txn) -> bool {
+  if (txn->GetWriteSets().empty()) {
+    return true;
+  }
+  for (const auto &[table_oid, predicates] : txn->GetScanPredicates()) {
+    auto table_info = catalog_->GetTable(table_oid);
+    const auto &scan_predicates = predicates;
+    auto matches = [&](const std::optional<Tuple> &tuple) {
+      if (!tuple.has_value()) {
+        return false;
+      }
+      for (const auto &predicate : scan_predicates) {
+        if (predicate == nullptr) {
+          return true;
+        }
+        auto result = predicate->Evaluate(&*tuple, table_info->schema_);
+        if (!result.IsNull() && result.GetAs<bool>()) {
+          return true;
+        }
+      }
+      return false;
+    };
+    auto *table = table_info->table_.get();
+    for (auto iter = table->MakeIterator(); !iter.IsEnd(); ++iter) {
+      auto [meta, tuple, link] = GetTupleAndUndoLink(this, table, iter.GetRID());
+      if (meta.ts_ == txn->GetTransactionTempTs()) {
+        continue;
+      }
+      while (meta.ts_ > txn->GetReadTs()) {
+        std::optional<Tuple> after = meta.is_deleted_ ? std::nullopt : std::make_optional(tuple);
+        std::optional<Tuple> before;
+        std::optional<UndoLog> log;
+        if (link.has_value() && link->IsValid()) {
+          log = GetUndoLog(*link);
+          before = ReconstructTuple(&table_info->schema_, tuple, meta, {*log});
+        }
+        if (meta.ts_ < TXN_START_ID && (matches(after) || matches(before))) {
+          return false;
+        }
+        if (!log.has_value()) {
+          break;
+        }
+        if (before.has_value()) {
+          tuple = *before;
+        }
+        meta = TupleMeta{log->ts_, log->is_deleted_};
+        link = log->prev_version_;
+      }
+    }
+  }
+  return true;
+}
 
 /**
  * Commits a transaction.

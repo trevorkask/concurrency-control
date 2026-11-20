@@ -213,6 +213,39 @@ auto GenerateUpdatedUndoLog(const Schema *schema, const Tuple *base_tuple, const
   return updated;
 }
 
+void InsertTupleWithIndexes(TransactionManager *txn_mgr, Transaction *txn, TableInfo *table_info,
+                            const std::vector<std::shared_ptr<IndexInfo>> &indexes, const Tuple &tuple) {
+  bool reused = false;
+  for (const auto &index : indexes) {
+    if (!index->is_primary_key_) {
+      continue;
+    }
+    auto key = tuple.KeyFromTuple(table_info->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+    std::vector<RID> matches;
+    index->index_->ScanKey(key, &matches, txn);
+    if (!matches.empty()) {
+      ModifyTuple(txn_mgr, txn, table_info, matches.front(), &tuple, true);
+      reused = true;
+      break;
+    }
+  }
+  if (reused) {
+    return;
+  }
+  auto rid = table_info->table_->InsertTuple(TupleMeta{txn->GetTransactionTempTs(), false}, tuple);
+  if (!rid.has_value()) {
+    throw ExecutionException("Could not insert tuple");
+  }
+  txn->AppendWriteSet(table_info->oid_, *rid);
+  for (const auto &index : indexes) {
+    auto key = tuple.KeyFromTuple(table_info->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+    if (!index->index_->InsertEntry(key, *rid, txn)) {
+      txn->SetTainted();
+      throw ExecutionException("Duplicate primary key");
+    }
+  }
+}
+
 void ModifyTuple(TransactionManager *txn_mgr, Transaction *txn, TableInfo *table_info, RID rid,
                  const Tuple *target_tuple, bool require_deleted) {
   auto *table = table_info->table_.get();

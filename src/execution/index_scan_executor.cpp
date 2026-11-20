@@ -97,6 +97,9 @@ void IndexScanExecutor::Init() {
   rids_.clear();
   cursor_ = 0;
   table_info_ = exec_ctx_->GetCatalog()->GetTable(plan_->table_oid_);
+  if (exec_ctx_->GetTransaction()->GetIsolationLevel() == IsolationLevel::SERIALIZABLE) {
+    exec_ctx_->GetTransaction()->AppendScanPredicate(table_info_->oid_, plan_->filter_predicate_);
+  }
   index_info_ = exec_ctx_->GetCatalog()->GetIndex(plan_->GetIndexOid());
   size_t key_size = 0;
   for (const auto &column : index_info_->key_schema_.GetColumns()) {

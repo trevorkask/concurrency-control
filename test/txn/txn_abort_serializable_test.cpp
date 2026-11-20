@@ -21,7 +21,7 @@ namespace bustub {
 
 // NOLINTBEGIN(bugprone-unchecked-optional-access)
 
-TEST(TxnSerializableTest, DISABLED_SerializableTest) {  // NOLINT
+TEST(TxnSerializableTest, SerializableTest) {  // NOLINT
   fmt::println(stderr, "--- SerializableTest2: Serializable ---");
   {
     auto bustub = std::make_unique<BusTubInstance>();
@@ -47,7 +47,7 @@ TEST(TxnSerializableTest, DISABLED_SerializableTest) {  // NOLINT
   }
 }
 
-TEST(TxnSerializableTest, DISABLED_ConcurrentSerializableTest) {  // NOLINT
+TEST(TxnSerializableTest, ConcurrentSerializableTest) {  // NOLINT
   fmt::println(stderr, "--- SerializableTest2: Concurrent Serializable ---");
   {
     for (int i = 0; i < 10; i++) {
@@ -98,6 +98,37 @@ TEST(TxnSerializableTest, DISABLED_ConcurrentSerializableTest) {  // NOLINT
       }
       EXPECT_EQ(success_cnt, 1);
     }
+  }
+}
+
+TEST(TxnSerializableTest, PredicateChanges) {
+  for (int scenario = 0; scenario < 5; scenario++) {
+    auto bustub = std::make_unique<BusTubInstance>();
+    Execute(*bustub, "CREATE TABLE maintable(a int primary key, b int)");
+    Execute(*bustub, "CREATE TABLE output_table(a int)");
+    Execute(*bustub, "INSERT INTO maintable VALUES (1, 10)");
+    auto reader = BeginTxnSerializable(*bustub, "reader");
+    WithTxn(reader, ExecuteTxn(*bustub, _var, _txn, "SELECT * FROM maintable WHERE b = 20"));
+    WithTxn(reader, ExecuteTxn(*bustub, _var, _txn, "INSERT INTO output_table VALUES (1)"));
+    auto writer = BeginTxnSerializable(*bustub, "writer");
+    if (scenario == 0) {
+      WithTxn(writer, ExecuteTxn(*bustub, _var, _txn, "INSERT INTO maintable VALUES (2, 20)"));
+    } else if (scenario == 1 || scenario == 2) {
+      WithTxn(writer, ExecuteTxn(*bustub, _var, _txn, "UPDATE maintable SET b = 20 WHERE a = 1"));
+    } else if (scenario == 3) {
+      WithTxn(writer, ExecuteTxn(*bustub, _var, _txn, "INSERT INTO maintable VALUES (2, 20)"));
+      WithTxn(writer, ExecuteTxn(*bustub, _var, _txn, "DELETE FROM maintable WHERE a = 2"));
+    } else {
+      WithTxn(writer, ExecuteTxn(*bustub, _var, _txn, "UPDATE maintable SET b = 30 WHERE a = 1"));
+    }
+    ASSERT_TRUE(bustub->txn_manager_->Commit(writer));
+    if (scenario == 2) {
+      auto revert = BeginTxnSerializable(*bustub, "revert");
+      WithTxn(revert, ExecuteTxn(*bustub, _var, _txn, "UPDATE maintable SET b = 10 WHERE a = 1"));
+      ASSERT_TRUE(bustub->txn_manager_->Commit(revert));
+    }
+    bustub->txn_manager_->GarbageCollection();
+    EXPECT_EQ(bustub->txn_manager_->Commit(reader), scenario >= 3);
   }
 }
 

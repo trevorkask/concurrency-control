@@ -59,6 +59,9 @@ auto GenerateNewUndoLog(const Schema *schema, const Tuple *base_tuple, const Tup
 auto GenerateUpdatedUndoLog(const Schema *schema, const Tuple *base_tuple, const Tuple *target_tuple,
                             const UndoLog &log) -> UndoLog;
 
+void InsertTupleWithIndexes(TransactionManager *txn_mgr, Transaction *txn, TableInfo *table_info,
+                            const std::vector<std::shared_ptr<IndexInfo>> &indexes, const Tuple &tuple);
+
 void ModifyTuple(TransactionManager *txn_mgr, Transaction *txn, TableInfo *table_info, RID rid,
                  const Tuple *target_tuple, bool require_deleted = false);
 

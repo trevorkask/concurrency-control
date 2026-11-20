@@ -65,6 +65,7 @@ auto UpdateExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<b
       pending.emplace_back(std::move(tuples[i]), rids[i]);
     }
   }
+  std::vector<Tuple> inserts;
   for (const auto &[tuple, rid] : pending) {
     std::vector<Value> values;
     values.reserve(plan_->target_expressions_.size());
@@ -72,9 +73,25 @@ auto UpdateExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<b
       values.push_back(expression->Evaluate(&tuple, child_executor_->GetOutputSchema()));
     }
     Tuple updated_tuple(values, &table_info_->schema_);
+    bool key_changed = false;
+    for (const auto &index : indexes_) {
+      if (index->is_primary_key_) {
+        auto old_key = tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+        auto new_key = updated_tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+        key_changed = !IsTupleContentEqual(old_key, new_key);
+        break;
+      }
+    }
     ModifyTuple(exec_ctx_->GetTransactionManager(), exec_ctx_->GetTransaction(), table_info_.get(), rid,
-                &updated_tuple);
+                key_changed ? nullptr : &updated_tuple);
+    if (key_changed) {
+      inserts.push_back(std::move(updated_tuple));
+    }
     ++count;
+  }
+  for (const auto &tuple : inserts) {
+    InsertTupleWithIndexes(exec_ctx_->GetTransactionManager(), exec_ctx_->GetTransaction(), table_info_.get(), indexes_,
+                           tuple);
   }
   tuple_batch->emplace_back(std::vector<Value>{ValueFactory::GetIntegerValue(count)}, &GetOutputSchema());
   rid_batch->emplace_back();
