@@ -1,14 +1,15 @@
-# Query Execution
+# Concurrency Control
 
-Query execution for the CMU 15-445 BusTub project. It takes SQL query plans and runs them, from scanning tables and updating rows to joining, sorting, and grouping results.
+Concurrency control for the CMU 15-445 BusTub project. It lets transactions read a consistent snapshot of the database while other transactions insert, update, and delete rows.
 
 Some key features that I implemented:
 
-- Table scans, inserts, updates, and deletes that keep indexes in sync
-- Index scans with composite keys and partial lookups
-- Aggregation, nested loop joins, and index joins
-- Partitioned hash joins and optimizer rules for choosing indexes and hash joins
-- External merge sorting with temporary pages, NULL ordering, and limits
-- Window functions with partitions, running aggregates, and ranks
+- Read and commit timestamps with watermark tracking
+- Undo logs and tuple reconstruction for reading older row versions
+- Table and index scans that respect transaction visibility
+- Inserts, updates, and deletes with write-conflict detection
+- Commit handling, rollback on abort, and garbage collection for old undo logs
+- Primary-key checks, deleted-row reuse, and primary-key updates
+- Serializable validation to detect conflicting reads and writes
 
-All 44 tests in the regression run passed with UndefinedBehaviorSanitizer enabled. They cover the SQL queries and edge cases like empty inputs, NULL values, repeated execution, and temporary-page cleanup.
+All 35 transaction tests passed with UndefinedBehaviorSanitizer enabled. They cover snapshot visibility, rollback, garbage collection, primary-key changes, and concurrent transactions.
