@@ -77,7 +77,8 @@ auto UpdateExecutor::Next(std::vector<bustub::Tuple> *tuple_batch, std::vector<b
     for (const auto &index : indexes_) {
       if (index->is_primary_key_) {
         auto old_key = tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
-        auto new_key = updated_tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
+        auto new_key =
+            updated_tuple.KeyFromTuple(table_info_->schema_, index->key_schema_, index->index_->GetKeyAttrs());
         key_changed = !IsTupleContentEqual(old_key, new_key);
         break;
       }

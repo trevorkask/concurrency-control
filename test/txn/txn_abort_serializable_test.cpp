@@ -10,8 +10,6 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include <future>
-
 #include "common/bustub_instance.h"
 #include "concurrency/transaction.h"
 #include "fmt/core.h"

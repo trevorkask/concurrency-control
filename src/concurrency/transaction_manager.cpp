@@ -172,7 +172,7 @@ void TransactionManager::Abort(Transaction *txn) {
         auto log = txn->GetUndoLog(link->prev_log_idx_);
         auto restored = ReconstructTuple(&table_info->schema_, tuple, meta, {log});
         table->UpdateTupleInPlaceWithLockAcquired(TupleMeta{log.ts_, log.is_deleted_},
-                                                 restored.has_value() ? *restored : tuple, rid, page);
+                                                  restored.has_value() ? *restored : tuple, rid, page);
         UpdateUndoLink(rid, log.prev_version_);
       } else {
         table->UpdateTupleInPlaceWithLockAcquired(TupleMeta{0, true}, tuple, rid, page);

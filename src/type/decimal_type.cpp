@@ -12,6 +12,7 @@
 
 #include <cassert>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <string>
 
@@ -332,14 +333,15 @@ auto DecimalType::ToString(const Value &val) const -> std::string {
  * Serialize this value into the given storage space
  */
 void DecimalType::SerializeTo(const Value &val, char *storage) const {
-  *reinterpret_cast<double *>(storage) = val.value_.decimal_;
+  std::memcpy(storage, &val.value_.decimal_, sizeof(double));
 }
 
 /**
  * Deserialize a value of the given type from the given storage space.
  */
 auto DecimalType::DeserializeFrom(const char *storage) const -> Value {
-  double val = *reinterpret_cast<const double *>(storage);
+  double val;
+  std::memcpy(&val, storage, sizeof(double));
   return {type_id_, val};
 }
 

@@ -265,9 +265,9 @@ void ModifyTuple(TransactionManager *txn_mgr, Transaction *txn, TableInfo *table
   if (meta.ts_ == temp_ts) {
     if (undo_link.has_value() && undo_link->IsValid() && undo_link->prev_txn_ == txn->GetTransactionId()) {
       auto log = txn->GetUndoLog(undo_link->prev_log_idx_);
-      txn->ModifyUndoLog(undo_link->prev_log_idx_,
-                        GenerateUpdatedUndoLog(&table_info->schema_, meta.is_deleted_ ? nullptr : &base_tuple,
-                                               target_tuple, log));
+      txn->ModifyUndoLog(
+          undo_link->prev_log_idx_,
+          GenerateUpdatedUndoLog(&table_info->schema_, meta.is_deleted_ ? nullptr : &base_tuple, target_tuple, log));
     }
   } else {
     auto log = GenerateNewUndoLog(&table_info->schema_, meta.is_deleted_ ? nullptr : &base_tuple, target_tuple,
@@ -276,34 +276,37 @@ void ModifyTuple(TransactionManager *txn_mgr, Transaction *txn, TableInfo *table
   }
   txn->AppendWriteSet(table_info->oid_, rid);
   table->UpdateTupleInPlaceWithLockAcquired(TupleMeta{temp_ts, target_tuple == nullptr},
-                                           target_tuple == nullptr ? base_tuple : *target_tuple, rid, page);
+                                            target_tuple == nullptr ? base_tuple : *target_tuple, rid, page);
   txn_mgr->UpdateUndoLink(rid, undo_link);
 }
 
 void TxnMgrDbg(const std::string &info, TransactionManager *txn_mgr, const TableInfo *table_info,
                TableHeap *table_heap) {
-  // always use stderr for printing logs...
   fmt::println(stderr, "debug_hook: {}", info);
-
-  fmt::println(
-      stderr,
-      "You see this line of text because you have not implemented `TxnMgrDbg`. You should do this once you have "
-      "finished task 2. Implementing this helper function will save you a lot of time for debugging in later tasks.");
-
-  // We recommend implementing this function as traversing the table heap and print the version chain. An example output
-  // of our reference solution:
-  //
-  // debug_hook: before verify scan
-  // RID=0/0 ts=txn8 tuple=(1, <NULL>, <NULL>)
-  //   txn8@0 (2, _, _) ts=1
-  // RID=0/1 ts=3 tuple=(3, <NULL>, <NULL>)
-  //   txn5@0 <del> ts=2
-  //   txn3@0 (4, <NULL>, <NULL>) ts=1
-  // RID=0/2 ts=4 <del marker> tuple=(<NULL>, <NULL>, <NULL>)
-  //   txn7@0 (5, <NULL>, <NULL>) ts=3
-  // RID=0/3 ts=txn6 <del marker> tuple=(<NULL>, <NULL>, <NULL>)
-  //   txn6@0 (6, <NULL>, <NULL>) ts=2
-  //   txn3@1 (7, _, _) ts=1
+  const auto &schema = table_info->schema_;
+  for (auto iter = table_heap->MakeIterator(); !iter.IsEnd(); ++iter) {
+    auto rid = iter.GetRID();
+    auto [meta, tuple, link] = GetTupleAndUndoLink(txn_mgr, table_heap, rid);
+    fmt::println(stderr, "RID={}/{} ts={} deleted={} tuple={}", rid.GetPageId(), rid.GetSlotNum(), meta.ts_,
+                 meta.is_deleted_, tuple.ToString(&schema));
+    while (link.has_value() && link->IsValid()) {
+      auto log = txn_mgr->GetUndoLogOptional(*link);
+      if (!log.has_value()) {
+        fmt::println(stderr, "  reclaimed undo log");
+        break;
+      }
+      std::vector<uint32_t> columns;
+      for (uint32_t i = 0; i < log->modified_fields_.size(); i++) {
+        if (log->modified_fields_[i]) {
+          columns.push_back(i);
+        }
+      }
+      auto undo_schema = Schema::CopySchema(&schema, columns);
+      fmt::println(stderr, "  txn{}@{} ts={} deleted={} tuple={}", link->prev_txn_ - TXN_START_ID, link->prev_log_idx_,
+                   log->ts_, log->is_deleted_, log->tuple_.ToString(&undo_schema));
+      link = log->prev_version_;
+    }
+  }
 }
 
 }  // namespace bustub
